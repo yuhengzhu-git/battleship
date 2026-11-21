@@ -94,6 +94,27 @@
     },
   };
 
+  const BATTLEFIELDS = {
+    ocean: {
+      name: 'Open Ocean',
+      sub: 'Clear waters — sink 8 ships to draw out the Dreadnought',
+      stops: ['#0a3150', '#0c4a6b', '#072b44'],
+    },
+    islands: {
+      name: 'Island Chain',
+      sub: 'Navigate the archipelago — crashing into an island costs 1 Hull',
+      stops: ['#083a54', '#0e5b76', '#062f46'],
+      spawnMin: 3.0, spawnMax: 4.8, maxObstacles: 4,
+    },
+    icebergs: {
+      name: 'Arctic Icebergs',
+      sub: 'Small icebergs deal 1 dmg & sink · Big icebergs deal 2 dmg',
+      stops: ['#07233b', '#0a3d5a', '#04182a'],
+      spawnMin: 2.3, spawnMax: 3.9, maxObstacles: 5,
+    },
+  };
+  let selectedMap = 'ocean';
+
   /* =========================================================
      Canvas / resize
      ========================================================= */
@@ -105,6 +126,15 @@
   let oceanT = 0;
   let shake = 0;
 
+  function updateOceanGrad() {
+    const mapKey = (G && G.map) || selectedMap || 'ocean';
+    const stops = (BATTLEFIELDS[mapKey] || BATTLEFIELDS.ocean).stops;
+    oceanGrad = ctx.createLinearGradient(0, 0, 0, H);
+    oceanGrad.addColorStop(0, stops[0]);
+    oceanGrad.addColorStop(0.5, stops[1]);
+    oceanGrad.addColorStop(1, stops[2]);
+  }
+
   function resize() {
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth;
@@ -114,10 +144,7 @@
     canvas.style.width = W + 'px';
     canvas.style.height = H + 'px';
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    oceanGrad = ctx.createLinearGradient(0, 0, 0, H);
-    oceanGrad.addColorStop(0, '#0a3150');
-    oceanGrad.addColorStop(0.5, '#0c4a6b');
-    oceanGrad.addColorStop(1, '#072b44');
+    updateOceanGrad();
     if (G) {
       G.player.x = clamp(G.player.x, 36, W - 36);
       G.player.y = clamp(G.player.y, H * 0.42, H - 44);
@@ -452,6 +479,162 @@
     g.restore();
   }
 
+  function makeObstacleShape(kind, r, seed) {
+    // Deterministic or random polygon contour + inner details
+    let s = seed != null ? seed : Math.random() * 1000;
+    const next = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
+    const n = kind === 'island' ? 14 : (kind === 'ice-lg' ? 10 : 8);
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + (next() - 0.5) * (kind === 'island' ? 0.18 : 0.28);
+      const k = kind === 'island' ? (0.82 + next() * 0.32) : (0.72 + next() * 0.44);
+      pts.push({ x: Math.cos(a) * r * k, y: Math.sin(a) * r * k });
+    }
+    const details = [];
+    const dc = kind === 'island' ? 3 : 2;
+    for (let i = 0; i < dc; i++) {
+      const a = next() * TAU, d = next() * r * 0.34;
+      details.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, r: r * (0.18 + next() * 0.16) });
+    }
+    return { pts, details };
+  }
+
+  function polyPath(g, pts, scale = 1, smooth = false) {
+    if (!pts.length) return;
+    g.beginPath();
+    if (smooth) {
+      const last = pts[pts.length - 1];
+      g.moveTo((last.x + pts[0].x) * 0.5 * scale, (last.y + pts[0].y) * 0.5 * scale);
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], nx = pts[(i + 1) % pts.length];
+        g.quadraticCurveTo(p.x * scale, p.y * scale, (p.x + nx.x) * 0.5 * scale, (p.y + nx.y) * 0.5 * scale);
+      }
+    } else {
+      g.moveTo(pts[0].x * scale, pts[0].y * scale);
+      for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x * scale, pts[i].y * scale);
+    }
+    g.closePath();
+  }
+
+  function drawObstacleItem(g, o, t = 0) {
+    const { kind, r, shape } = o;
+    const sinkK = o.sinking ? clamp(o.sinkT / o.sinkDur, 0, 1) : 0;
+    g.save();
+    g.translate(o.x, o.y);
+    g.rotate(o.angle || 0);
+    if (sinkK > 0) {
+      g.scale(1 - sinkK * 0.45, 1 - sinkK * 0.45);
+      g.globalAlpha = Math.max(0, 1 - sinkK);
+    }
+
+    if (kind === 'island') {
+      // Shallow turquoise reef halo
+      const halo = g.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.45);
+      halo.addColorStop(0, 'rgba(42, 210, 195, 0.28)');
+      halo.addColorStop(0.65, 'rgba(42, 210, 195, 0.11)');
+      halo.addColorStop(1, 'rgba(42, 210, 195, 0)');
+      g.fillStyle = halo;
+      g.beginPath(); g.arc(0, 0, r * 1.45, 0, TAU); g.fill();
+
+      // Gentle shore foam ring
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.2 + (o.phase || 0));
+      polyPath(g, shape.pts, 1.07 + pulse * 0.04, true);
+      g.strokeStyle = `rgba(220, 250, 255, ${0.28 - pulse * 0.12})`;
+      g.lineWidth = 2.2;
+      g.stroke();
+
+      // Drop shadow
+      g.save();
+      g.translate(4, 6);
+      polyPath(g, shape.pts, 1.02, true);
+      g.fillStyle = 'rgba(0, 12, 24, 0.38)';
+      g.fill();
+      g.restore();
+
+      // Sandy beach
+      polyPath(g, shape.pts, 1, true);
+      const sand = g.createLinearGradient(-r, -r, r, r);
+      sand.addColorStop(0, '#f3dfa8');
+      sand.addColorStop(1, '#c5a569');
+      g.fillStyle = sand;
+      g.fill();
+      g.lineWidth = 1.4;
+      g.strokeStyle = 'rgba(80, 58, 25, 0.45)';
+      g.stroke();
+
+      // Lush vegetation interior
+      polyPath(g, shape.pts, 0.74, true);
+      const veg = g.createLinearGradient(-r * 0.7, -r * 0.7, r * 0.7, r * 0.7);
+      veg.addColorStop(0, '#4ea858');
+      veg.addColorStop(0.55, '#2d7a43');
+      veg.addColorStop(1, '#1b4f2d');
+      g.fillStyle = veg;
+      g.fill();
+
+      // Ridge & canopy details
+      polyPath(g, shape.pts, 0.45, true);
+      g.fillStyle = '#5ec269';
+      g.fill();
+      for (const d of shape.details) {
+        g.fillStyle = 'rgba(20, 58, 32, 0.45)';
+        g.beginPath(); g.arc(d.x + 1.5, d.y + 2, d.r, 0, TAU); g.fill();
+        g.fillStyle = '#6fd177';
+        g.beginPath(); g.arc(d.x, d.y, d.r * 0.9, 0, TAU); g.fill();
+      }
+    } else {
+      // Iceberg (small or big)
+      const big = kind === 'ice-lg';
+      const halo = g.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 1.4);
+      halo.addColorStop(0, big ? 'rgba(110, 225, 255, 0.28)' : 'rgba(130, 235, 255, 0.22)');
+      halo.addColorStop(1, 'rgba(110, 225, 255, 0)');
+      g.fillStyle = halo;
+      g.beginPath(); g.arc(0, 0, r * 1.4, 0, TAU); g.fill();
+
+      // Submerged shelf shadow
+      g.save();
+      g.translate(3, 5);
+      polyPath(g, shape.pts, 1.1, false);
+      g.fillStyle = 'rgba(18, 95, 138, 0.42)';
+      g.fill();
+      g.restore();
+
+      // Main ice mass
+      polyPath(g, shape.pts, 1, false);
+      const ice = g.createLinearGradient(-r, -r, r, r);
+      ice.addColorStop(0, '#f4fcff');
+      ice.addColorStop(0.5, big ? '#a9e2fa' : '#bcebff');
+      ice.addColorStop(1, big ? '#4b8eb5' : '#65a6cc');
+      g.fillStyle = ice;
+      g.fill();
+      g.lineWidth = big ? 1.8 : 1.3;
+      g.strokeStyle = '#1b4968';
+      g.stroke();
+
+      // Faceted upper ridge
+      polyPath(g, shape.pts, 0.62, false);
+      g.fillStyle = 'rgba(255, 255, 255, 0.65)';
+      g.fill();
+
+      // Crystalline facet lines from center peak to vertices
+      g.strokeStyle = 'rgba(70, 145, 185, 0.45)';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      for (let i = 0; i < shape.pts.length; i += 2) {
+        const p = shape.pts[i];
+        g.moveTo(0, 0);
+        g.lineTo(p.x, p.y);
+      }
+      g.stroke();
+
+      if (o.flash > 0) {
+        polyPath(g, shape.pts, 1, false);
+        g.fillStyle = `rgba(255, 255, 255, ${Math.min(0.85, o.flash * 7)})`;
+        g.fill();
+      }
+    }
+    g.restore();
+  }
+
   /* =========================================================
      DOM / UI
      ========================================================= */
@@ -621,6 +804,51 @@
       const el = document.querySelector(sel);
       if (el) el.textContent = txt;
     }
+
+    // Battlefield thumbnail previews & selector buttons
+    document.querySelectorAll('.map-thumb').forEach(c => {
+      const g = c.getContext('2d');
+      const m = c.dataset.map;
+      const stops = (BATTLEFIELDS[m] || BATTLEFIELDS.ocean).stops;
+      const bg = g.createLinearGradient(0, 0, 0, c.height);
+      bg.addColorStop(0, stops[0]);
+      bg.addColorStop(0.5, stops[1]);
+      bg.addColorStop(1, stops[2]);
+      g.fillStyle = bg;
+      g.fillRect(0, 0, c.width, c.height);
+      g.strokeStyle = 'rgba(190, 235, 255, 0.18)';
+      g.lineWidth = 1.3;
+      for (const [wx, wy] of [[18, 18], [116, 22], [68, 52], [126, 54]]) {
+        g.beginPath(); g.moveTo(wx, wy); g.quadraticCurveTo(wx + 8, wy - 3, wx + 16, wy); g.stroke();
+      }
+      if (m === 'islands') {
+        drawObstacleItem(g, { kind: 'island', x: 46, y: 35, r: 19, angle: 0.2, shape: makeObstacleShape('island', 19, 7) }, 0.4);
+        drawObstacleItem(g, { kind: 'island', x: 118, y: 31, r: 14, angle: -0.4, shape: makeObstacleShape('island', 14, 19) }, 0.4);
+      } else if (m === 'icebergs') {
+        drawObstacleItem(g, { kind: 'ice-lg', x: 52, y: 34, r: 20, angle: 0.3, shape: makeObstacleShape('ice-lg', 20, 11) }, 0.4);
+        drawObstacleItem(g, { kind: 'ice-sm', x: 116, y: 24, r: 11, angle: -0.5, shape: makeObstacleShape('ice-sm', 11, 23) }, 0.4);
+        drawObstacleItem(g, { kind: 'ice-sm', x: 102, y: 50, r: 9.5, angle: 0.8, shape: makeObstacleShape('ice-sm', 9.5, 41) }, 0.4);
+      } else {
+        const s = makeShip('player', 0, 0, -0.35);
+        g.save();
+        g.translate(80, 36);
+        g.scale(0.62, 0.62);
+        drawShip(g, s, 0.3);
+        g.restore();
+      }
+    });
+
+    document.querySelectorAll('.map-card').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedMap = btn.dataset.map || 'ocean';
+        document.querySelectorAll('.map-card').forEach(b => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+        updateOceanGrad();
+      });
+    });
   }
 
   /* =========================================================
@@ -678,13 +906,19 @@
 
   function newGame() {
     G = {
+      map: selectedMap,
       player: makePlayer(),
-      enemies: [], boss: null, bullets: [], shells: [], torpedoes: [], pickups: [], lance: null,
+      enemies: [], boss: null, bullets: [], shells: [], torpedoes: [], pickups: [], obstacles: [], lance: null,
       particles: [], foam: [], wrecks: [], floaters: [], timers: [],
       score: 0, kills: 0, killsSinceBoss: 0, wave: 1, bossesDefeated: 0,
-      bossIncoming: false, bossTimer: 0, spawnTimer: 1.0, time: 0, deathTimer: 0,
+      bossIncoming: false, bossTimer: 0, spawnTimer: 1.0, obstacleTimer: 0.8, time: 0, deathTimer: 0,
     };
     shake = 0;
+    updateOceanGrad();
+    if (G.map !== 'ocean') {
+      spawnObstacle(rand(90, W * 0.36), rand(H * 0.16, H * 0.38));
+      spawnObstacle(rand(W * 0.64, W - 90), rand(H * 0.24, H * 0.48));
+    }
     buildHUD();
     updateHUD();
     updateWeaponChip();
@@ -929,8 +1163,25 @@
   // Arc Lance: continuous piercing beam from the forward turret
   function fireLance(p, dt) {
     const w = WEAPONS.lance, tu = p.turrets[0], m = turretMuzzle(p, tu);
-    const dx = Math.cos(m.a), dy = Math.sin(m.a), reach = Math.hypot(W, H) + 60;
-    const L = { x1: m.x, y1: m.y, x2: m.x + dx * reach, y2: m.y + dy * reach, hits: [] };
+    const dx = Math.cos(m.a), dy = Math.sin(m.a);
+    let reach = Math.hypot(W, H) + 60;
+    let blockedAt = null;
+    for (const o of G.obstacles) {
+      if (o.sinking || o.sinkable) continue;
+      const k = (o.x - m.x) * dx + (o.y - m.y) * dy;
+      if (k <= 0) continue;
+      const px = m.x + dx * k, py = m.y + dy * k, rr = o.r * 0.88;
+      const d2 = (o.x - px) ** 2 + (o.y - py) ** 2;
+      if (d2 < rr * rr) {
+        const hitDist = Math.max(4, k - Math.sqrt(rr * rr - d2));
+        if (hitDist < reach) {
+          reach = hitDist;
+          blockedAt = { x: m.x + dx * hitDist, y: m.y + dy * hitDist };
+        }
+      }
+    }
+    const L = { x1: m.x, y1: m.y, x2: m.x + dx * reach, y2: m.y + dy * reach, hits: blockedAt ? [blockedAt] : [] };
+    if (blockedAt && Math.random() < 0.45) sparks(blockedAt.x, blockedAt.y, 2, w.hue);
     G.lance = L;
     tu.recoil = Math.max(tu.recoil, 0.35);
 
@@ -940,7 +1191,7 @@
       let hit = null;
       for (const h of hitCircles(e)) {
         const k = (h.x - m.x) * dx + (h.y - m.y) * dy;
-        if (k < 0) continue;
+        if (k < 0 || k > reach) continue;
         const px = m.x + dx * k, py = m.y + dy * k;
         if ((h.x - px) ** 2 + (h.y - py) ** 2 < h.r * h.r) { hit = { x: px, y: py }; break; }
       }
@@ -954,10 +1205,24 @@
         sparks(hit.x, hit.y, 2, w.hue);
       }
     }
+    for (const o of G.obstacles) {
+      if (o.sinking || !o.sinkable) continue;
+      const k = (o.x - m.x) * dx + (o.y - m.y) * dy;
+      if (k < 0 || k > reach) continue;
+      const px = m.x + dx * k, py = m.y + dy * k;
+      if ((o.x - px) ** 2 + (o.y - py) ** 2 < (o.r * 0.92) ** 2) {
+        L.hits.push({ x: px, y: py });
+        o.lanceCd = (o.lanceCd || 0) - dt;
+        if (o.lanceCd <= 0) {
+          o.lanceCd = w.tick;
+          damageObstacle(o, px, py, 1);
+        }
+      }
+    }
     for (const t of G.torpedoes) {
       if (t.dead) continue;
       const k = (t.x - m.x) * dx + (t.y - m.y) * dy;
-      if (k < 0) continue;
+      if (k < 0 || k > reach) continue;
       const px = m.x + dx * k, py = m.y + dy * k;
       if ((t.x - px) ** 2 + (t.y - py) ** 2 < (t.r + 6) ** 2) killTorpedo(t);
     }
@@ -966,16 +1231,16 @@
     }
   }
 
-  function hitPlayer(x, y) {
+  function hitPlayer(x, y, dmg = 1) {
     const p = G.player;
     if (!p.alive || p.invuln > 0) return;
-    p.hp -= 1;
+    p.hp = Math.max(0, p.hp - dmg);
     p.invuln = CONFIG.player.invuln;
     p.flash = 0.2;
-    shake = Math.max(shake, 14);
-    explode(x, y, 0.7);
+    shake = Math.max(shake, dmg > 1 ? 20 : 14);
+    explode(x, y, dmg > 1 ? 1.05 : 0.7);
     flashDamage();
-    floater(p.x, p.y - 40, '-1 HULL', '#ff6b81', 17);
+    floater(p.x, p.y - 40, `-${dmg} HULL`, '#ff6b81', dmg > 1 ? 20 : 17);
     if (p.hp <= 0) {
       p.hp = 0;
       p.alive = false;
@@ -1132,9 +1397,143 @@
         hitPlayer(t.x, t.y);
         continue;
       }
+      for (const o of G.obstacles) {
+        if (o.sinking || o.sinkable) continue;
+        const dx = t.x - o.x, dy = t.y - o.y, rr = t.r + o.r * 0.88;
+        if (dx * dx + dy * dy < rr * rr) { killTorpedo(t, false); break; }
+      }
+      if (t.dead) continue;
       if (t.life <= 0) { killTorpedo(t, false); continue; }
       if (offscreen(t, t.track > 0 ? 260 : 50)) t.dead = true;
     }
+  }
+
+  /* =========================================================
+     Obstacles (Islands & Icebergs)
+     ========================================================= */
+  function spawnObstacle(xOverride, yOverride) {
+    const mapCfg = BATTLEFIELDS[G.map];
+    if (!mapCfg || !mapCfg.maxObstacles) return;
+    const active = G.obstacles.filter(o => !o.sinking).length;
+    if (active >= mapCfg.maxObstacles) return;
+
+    let kind, r, hp, dmg, sinkable, vy, rot;
+    if (G.map === 'islands') {
+      kind = 'island';
+      r = rand(34, 56);
+      hp = Infinity;
+      dmg = 1;
+      sinkable = false;
+      vy = CONFIG.scrollSpeed;
+      rot = 0;
+    } else {
+      const small = Math.random() < 0.62;
+      kind = small ? 'ice-sm' : 'ice-lg';
+      r = small ? rand(20, 28) : rand(42, 60);
+      hp = small ? 2 : Infinity;
+      dmg = small ? 1 : 2;
+      sinkable = small;
+      vy = CONFIG.scrollSpeed + (small ? rand(6, 16) : rand(-3, 4));
+      rot = rand(-0.22, 0.22) * (small ? 1 : 0.45);
+    }
+
+    let x = xOverride != null ? xOverride : rand(r + 36, W - r - 36);
+    const y = yOverride != null ? yOverride : -r - 24;
+    if (xOverride == null) {
+      for (let tries = 0; tries < 8; tries++) {
+        const cand = rand(r + 36, W - r - 36);
+        const clear = G.obstacles.every(o => Math.hypot(cand - o.x, y - o.y) > r + o.r + 75);
+        if (clear) { x = cand; break; }
+      }
+    }
+
+    G.obstacles.push({
+      kind, x, y, r, hp, dmg, sinkable, vy, rot,
+      angle: rand(0, TAU), phase: rand(0, TAU),
+      shape: makeObstacleShape(kind, r),
+      flash: 0, sinking: false, sinkT: 0, sinkDur: 1.0,
+    });
+  }
+
+  function damageObstacle(o, x, y, amount = 1) {
+    if (o.sinking || !o.sinkable) return;
+    o.hp -= amount;
+    o.flash = 0.14;
+    sparks(x, y, 7, 195);
+    splash(x, y, 0.35);
+    if (o.hp <= 0) sinkObstacle(o);
+  }
+
+  function sinkObstacle(o) {
+    if (o.sinking) return;
+    o.sinking = true;
+    o.sinkT = 0;
+    splash(o.x, o.y, 1.15);
+    sparks(o.x, o.y, 12, 195);
+    shake = Math.max(shake, 5);
+  }
+
+  function updateObstacles(dt) {
+    const mapCfg = BATTLEFIELDS[G.map];
+    if (mapCfg && mapCfg.maxObstacles) {
+      G.obstacleTimer -= dt;
+      if (G.obstacleTimer <= 0) {
+        spawnObstacle();
+        G.obstacleTimer = rand(mapCfg.spawnMin, mapCfg.spawnMax);
+      }
+    }
+
+    const p = G.player;
+    for (let i = G.obstacles.length - 1; i >= 0; i--) {
+      const o = G.obstacles[i];
+      o.y += o.vy * dt;
+      o.angle += o.rot * dt;
+      o.flash = Math.max(0, o.flash - dt);
+
+      if (o.sinking) {
+        o.sinkT += dt;
+        if (o.sinkT >= o.sinkDur) G.obstacles.splice(i, 1);
+        continue;
+      }
+
+      // Gently nudge enemy frigates around solid obstacles
+      for (const e of G.enemies) {
+        const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 1;
+        const minD = o.r + 26;
+        if (d < minD) {
+          const push = (minD - d) * dt * 3;
+          e.x += (dx / d) * push;
+          e.y += (dy / d) * push;
+        }
+      }
+
+      // Player collision
+      if (p.alive && circleHitsShip(o.x, o.y, o.r * 0.86, p)) {
+        if (o.sinkable) {
+          // Small iceberg: deals 1 damage and sinks
+          hitPlayer(o.x, o.y, o.dmg);
+          sinkObstacle(o);
+          p.vx *= 0.55;
+          p.vy *= 0.55;
+        } else {
+          // Island (1 dmg) or Big iceberg (2 dmg): does not sink, bounces ship away
+          const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
+          const nx = dx / d, ny = dy / d;
+          const pushDist = o.r * 0.88 + 26;
+          p.x = clamp(o.x + nx * pushDist, 36, W - 36);
+          p.y = clamp(o.y + ny * pushDist, H * 0.42, H - 44);
+          p.vx = nx * 150;
+          p.vy = ny * 150;
+          hitPlayer(o.x + nx * o.r * 0.8, o.y + ny * o.r * 0.8, o.dmg);
+        }
+      }
+
+      if (o.y > H + o.r + 50) G.obstacles.splice(i, 1);
+    }
+  }
+
+  function drawObstacles() {
+    for (const o of G.obstacles) drawObstacleItem(ctx, o, oceanT);
   }
 
   /* =========================================================
@@ -1378,6 +1777,20 @@
           if (dx * dx + dy * dy < rr * rr) { killTorpedo(t); hit = true; break; }
         }
       }
+      // Obstacles: islands & big icebergs block shots; small icebergs take damage & shatter
+      if (!hit) {
+        for (const o of G.obstacles) {
+          if (o.sinking) continue;
+          const dx = b.x - o.x, dy = b.y - o.y, rr = b.r + o.r * 0.88;
+          if (dx * dx + dy * dy < rr * rr) {
+            if (o.sinkable) damageObstacle(o, b.x, b.y, b.kind === 'missile' ? 2 : 1);
+            else if (b.kind === 'missile') explode(b.x, b.y, 0.45);
+            else { sparks(b.x, b.y, 5, o.kind === 'island' ? 38 : 195); splash(b.x, b.y, 0.3); }
+            hit = true;
+            break;
+          }
+        }
+      }
       if (hit || b.life <= 0 || offscreen(b, 40)) {
         if (!hit && b.life <= 0) {
           if (b.kind === 'missile') explode(b.x, b.y, 0.3);
@@ -1425,8 +1838,19 @@
         G.shells.splice(i, 1);
         continue;
       }
-      if (s.life <= 0 || offscreen(s, 40)) {
-        if (s.life <= 0) splash(s.x, s.y, 0.5);
+      let blocked = false;
+      for (const o of G.obstacles) {
+        if (o.sinking || o.sinkable) continue;
+        const dx = s.x - o.x, dy = s.y - o.y, rr = s.r + o.r * 0.88;
+        if (dx * dx + dy * dy < rr * rr) {
+          sparks(s.x, s.y, 5, 35);
+          splash(s.x, s.y, 0.35);
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked || s.life <= 0 || offscreen(s, 40)) {
+        if (!blocked && s.life <= 0) splash(s.x, s.y, 0.5);
         G.shells.splice(i, 1);
       }
     }
@@ -1520,6 +1944,7 @@
     updateShells(dt);
     updateTorpedoes(dt);
     updatePickups(dt);
+    updateObstacles(dt);
     G.enemies = G.enemies.filter(e => !e.dead);
     updateParticles(dt);
     updateFoam(dt);
@@ -1853,6 +2278,7 @@
     if (G) {
       drawFoam();
       drawWrecks();
+      drawObstacles();
       drawPickups();
 
       if (G.boss) {
@@ -1907,7 +2333,8 @@
     show(ui.pause, false);
     show(ui.hud, true);
     document.body.classList.add('playing');
-    showBanner('WAVE 1', `Sink ${CONFIG.killsPerBoss} ships to draw out the Dreadnought`);
+    const bf = BATTLEFIELDS[G.map] || BATTLEFIELDS.ocean;
+    showBanner(`WAVE 1 · ${bf.name.toUpperCase()}`, bf.sub);
   }
 
   function togglePause() {
