@@ -1299,7 +1299,7 @@
         const tu = e.turrets[0], m = turretMuzzle(e, tu), speed = shellSpeed();
         const hc = CONFIG.homing;
         const torpChance = Math.min(hc.maxChance, hc.baseChance + (G.wave - 1) * hc.perWave);
-        if (Math.random() < torpChance && activeTorpedoes() < hc.maxActive) {
+        if (G.map === 'icebergs' && Math.random() < torpChance && activeTorpedoes() < hc.maxActive) {
           fireTorpedo(m.x, m.y, Math.atan2(p.y - m.y, p.x - m.x));
           muzzleFlash(m.x, m.y, m.a, 0);
         } else {
@@ -1634,7 +1634,7 @@
 
     b.fireTimer -= dt;
     if (b.fireTimer <= 0) {
-      const pat = b.pattern++ % 4;
+      const pat = b.pattern++ % (G.map === 'icebergs' ? 4 : 3);
       if (pat === 0) {
         // aimed 5-shell fan from the forward turret
         const tu = b.turrets[1], m = turretMuzzle(b, tu);
