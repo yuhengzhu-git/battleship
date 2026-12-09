@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Ironclad Tide — Battleship Arcade Shooter</title>
-  <meta name="description" content="Command your battleship in Ironclad Tide: sink enemy frigates, survive with 3 hull points, and take down the 50-HP Dreadnought boss in this fast-paced naval arcade shooter." />
+  <meta name="description" content="Command your battleship in Ironclad Tide: sink enemy frigates, survive with 3 hull points, and take down the 25-HP Dreadnought boss in this fast-paced naval arcade shooter." />
   <meta name="theme-color" content="#031220" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Russo+One&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
   <main id="app">
@@ -38,7 +38,7 @@
         <div id="boss-wrap" class="panel hidden">
           <div class="progress-row">
             <span class="boss-title">DREADNOUGHT</span>
-            <span id="boss-hp-text" class="progress-text boss">50/50</span>
+            <span id="boss-hp-text" class="progress-text boss">25/25</span>
           </div>
           <div id="boss-segments"></div>
         </div>
@@ -81,13 +81,18 @@
           </div>
           <div class="legend-row">
             <canvas class="legend-icon" data-kind="enemy" width="240" height="88"></canvas>
-            <div><div class="legend-name">Enemy Frigate</div><div class="legend-desc">Patrols and fires shells at you</div></div>
+            <div><div class="legend-name">Enemy Frigate</div><div class="legend-desc">Patrols and fires shells — lure into crashes &amp; crossfire for bonuses</div></div>
             <span class="hp-badge enemy">3 HP</span>
+          </div>
+          <div class="legend-row">
+            <canvas class="legend-icon" data-kind="islands-units" width="240" height="88"></canvas>
+            <div><div class="legend-name">Destroyer &amp; Island Tank</div><div class="legend-desc">Island Chain only — fast destroyers &amp; land-based tanks that shell you</div></div>
+            <span class="hp-badge garrison">2 HP</span>
           </div>
           <div class="legend-row">
             <canvas class="legend-icon" data-kind="boss" width="240" height="88"></canvas>
             <div><div class="legend-name">Dreadnought</div><div class="legend-desc">Boss — arrives after every 8 sinkings</div></div>
-            <span class="hp-badge boss">50 HP</span>
+            <span class="hp-badge boss">25 HP</span>
           </div>
           <div class="legend-row">
             <canvas class="legend-icon" data-kind="powerups" width="240" height="88"></canvas>
@@ -112,7 +117,7 @@
             <button type="button" class="map-card" data-map="islands" role="radio" aria-checked="false">
               <canvas class="map-thumb" data-map="islands" width="160" height="68"></canvas>
               <div class="map-name">Island Chain</div>
-              <div class="map-desc">Islands block shots · Crash: −1 HP</div>
+              <div class="map-desc">Destroyers &amp; island tanks · Crash: −1 HP</div>
             </button>
             <button type="button" class="map-card" data-map="icebergs" role="radio" aria-checked="false">
               <canvas class="map-thumb" data-map="icebergs" width="160" height="68"></canvas>
@@ -167,6 +172,6 @@
     </section>
   </main>
 
-  <script src="game.js?v=3"></script>
+  <script src="game.js?v=8"></script>
 </body>
 </html>

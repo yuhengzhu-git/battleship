@@ -22,7 +22,9 @@
   const CONFIG = {
     playerHp: 3,
     enemyHp: 3,
-    bossHp: 50,
+    destroyerHp: 2,
+    tankHp: 2,
+    bossHp: 25,
     killsPerBoss: 8,      // a boss appears after this many sinkings
     scrollSpeed: 38,      // ocean drift (px/s)
     maxParticles: 1500,
@@ -35,11 +37,11 @@
       maxOnField: 3,
     },
     homing: {
-      baseChance: 0.12,     // chance a frigate shot is a homing torpedo
-      perWave: 0.02,        // added per wave...
-      maxChance: 0.25,      // ...up to this cap
+      baseChance: 0.05,     // chance a frigate shot is a homing torpedo
+      perWave: 0.01,        // added per wave...
+      maxChance: 0.12,      // ...up to this cap
       trackTime: 10,        // seconds a torpedo steers toward the player
-      speed: 170, turnRate: 1.7, maxLife: 18, maxActive: 4,
+      speed: 170, turnRate: 1.7, maxLife: 18, maxActive: 2,
     },
   };
 
@@ -65,6 +67,12 @@
       bridge: '#eadacb', bridgeShade: '#9b7f70',
       turret: '#6b2630', turretTop: '#ad4652', barrel: '#2a0d12', accent: '#ffb347',
     },
+    destroyer: {
+      hull: '#b85a24', hullLight: '#f08c4b', hullDark: '#542309', edge: '#210c02',
+      deck: '#45382f', deckLine: 'rgba(0, 0, 0, 0.25)',
+      bridge: '#f2e5d5', bridgeShade: '#9e826b',
+      turret: '#7d3b16', turretTop: '#c4642d', barrel: '#2b1205', accent: '#ffe066',
+    },
     boss: {
       hull: '#363d4c', hullLight: '#636e84', hullDark: '#10131a', edge: '#05070a',
       deck: '#262b36', deckLine: 'rgba(255, 60, 90, 0.10)',
@@ -86,6 +94,12 @@
       turrets: [{ off: 13, size: 5.5 }],
       hit: { offs: [-14, 0, 14], r: 11 },
     },
+    destroyer: {
+      len: 52, wid: 15,
+      bridge: { x: 2, w: 11, h: 8.5 }, funnels: [-7, -16],
+      turrets: [{ off: 14.5, size: 4.8 }],
+      hit: { offs: [-14, 0, 14], r: 9.5 },
+    },
     boss: {
       len: 172, wid: 50,
       bridge: { x: -8, w: 34, h: 24 }, funnels: [-36],
@@ -102,7 +116,7 @@
     },
     islands: {
       name: 'Island Chain',
-      sub: 'Navigate the archipelago — crashing into an island costs 1 Hull',
+      sub: 'Watch for fast Destroyers & Island Tanks — crashing costs 1 Hull',
       stops: ['#083a54', '#0e5b76', '#062f46'],
       spawnMin: 3.0, spawnMax: 4.8, maxObstacles: 4,
     },
@@ -238,10 +252,11 @@
     g.closePath();
   }
 
+  let nextEntityId = 1;
   function makeShip(kind, x, y, angle) {
     const tpl = SHIPS[kind];
     return {
-      kind, x, y, vx: 0, vy: 0, angle,
+      id: nextEntityId++, kind, x, y, vx: 0, vy: 0, angle,
       len: tpl.len, wid: tpl.wid, tpl, pal: PALETTES[kind],
       turrets: tpl.turrets.map(t => ({ off: t.off, size: t.size, angle, recoil: 0 })),
       flash: 0, wakeTimer: 0, dead: false,
@@ -300,6 +315,11 @@
     g.moveTo(L * 0.33, -Wd * 0.2);
     g.lineTo(L * 0.41, 0);
     g.lineTo(L * 0.33, Wd * 0.2);
+    if (s.kind === 'destroyer') {
+      g.moveTo(L * 0.23, -Wd * 0.24);
+      g.lineTo(L * 0.31, 0);
+      g.lineTo(L * 0.23, Wd * 0.24);
+    }
     g.stroke();
     g.restore();
 
@@ -635,6 +655,89 @@
     g.restore();
   }
 
+  function drawTank(g, tk, dead = false) {
+    g.save();
+    g.translate(tk.x, tk.y);
+    g.rotate(tk.angle);
+
+    // Ground shadow
+    g.fillStyle = 'rgba(10, 24, 12, 0.42)';
+    roundRectPath(g, -10.5, -7.5, 22, 16.5, 3.5);
+    g.fill();
+
+    // Left & right caterpillar tracks
+    g.fillStyle = dead ? '#181a17' : '#1f261c';
+    roundRectPath(g, -11, -8.2, 22, 4.2, 1.6);
+    g.fill();
+    roundRectPath(g, -11, 4.0, 22, 4.2, 1.6);
+    g.fill();
+    if (!dead) {
+      g.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      g.lineWidth = 1;
+      for (let tx = -8.5; tx <= 8.5; tx += 3.4) {
+        g.beginPath();
+        g.moveTo(tx, -8); g.lineTo(tx, -4.2);
+        g.moveTo(tx, 4.2); g.lineTo(tx, 8);
+        g.stroke();
+      }
+    }
+
+    // Armored hull
+    roundRectPath(g, -9.5, -5.6, 19, 11.2, 2.6);
+    if (dead) {
+      g.fillStyle = '#252822';
+      g.fill();
+    } else {
+      const hg = g.createLinearGradient(0, -5.6, 0, 5.6);
+      hg.addColorStop(0, '#93ab6f');
+      hg.addColorStop(0.5, '#627844');
+      hg.addColorStop(1, '#394726');
+      g.fillStyle = hg;
+      g.fill();
+      g.lineWidth = 1.1;
+      g.strokeStyle = '#182110';
+      g.stroke();
+      // Front glacis stripe
+      g.fillStyle = '#ffb347';
+      g.globalAlpha = 0.88;
+      g.fillRect(6.2, -3.4, 1.6, 6.8);
+      g.globalAlpha = 1;
+    }
+
+    // Turret & cannon
+    const tu = tk.turrets ? tk.turrets[0] : { angle: tk.turretAngle || 0, size: 5.4, recoil: 0 };
+    g.save();
+    g.rotate(tu.angle - tk.angle);
+    const r = tu.size || 5.4;
+    const bl = r * 2.3 - (tu.recoil || 0) * r * 0.55;
+    g.fillStyle = dead ? '#161815' : '#232b1c';
+    roundRectPath(g, 0, -1.6, bl, 3.2, 1);
+    g.fill();
+    if (!dead) {
+      g.fillStyle = '#38452c';
+      g.fillRect(bl - 2.6, -2.2, 2.6, 4.4);
+    }
+    g.beginPath(); g.arc(0, 0, r, 0, TAU);
+    g.fillStyle = dead ? '#2e322a' : '#738c52';
+    g.fill();
+    g.lineWidth = 1;
+    g.strokeStyle = '#161f0e';
+    g.stroke();
+    if (!dead) {
+      g.beginPath(); g.arc(-r * 0.18, 0, r * 0.5, 0, TAU);
+      g.fillStyle = '#a3bd7e';
+      g.fill();
+    }
+    g.restore();
+
+    if (!dead && tk.flash > 0) {
+      roundRectPath(g, -11, -8.2, 22, 16.4, 3);
+      g.fillStyle = `rgba(255, 255, 255, ${Math.min(0.85, tk.flash * 7)})`;
+      g.fill();
+    }
+    g.restore();
+  }
+
   /* =========================================================
      DOM / UI
      ========================================================= */
@@ -783,6 +886,22 @@
         g.restore();
         return;
       }
+      if (kind === 'islands-units') {
+        g.clearRect(0, 0, c.width, c.height);
+        const d = makeShip('destroyer', 0, 0, 0);
+        g.save();
+        g.translate(64, 44);
+        g.scale(2.05, 2.05);
+        drawShip(g, d, 0.3);
+        g.restore();
+        drawObstacleItem(g, { kind: 'island', x: 184, y: 44, r: 30, angle: 0.2, shape: makeObstacleShape('island', 30, 7) }, 0.4);
+        g.save();
+        g.translate(184, 44);
+        g.scale(1.65, 1.65);
+        drawTank(g, { x: 0, y: 0, angle: -0.35, flash: 0, turrets: [{ off: 0, size: 5.4, angle: 2.35, recoil: 0 }] });
+        g.restore();
+        return;
+      }
       const ship = makeShip(kind, 0, 0, 0);
       const scale = Math.min((c.width * 0.84) / ship.len, (c.height * 0.78) / (ship.wid * 1.25));
       g.clearRect(0, 0, c.width, c.height);
@@ -796,6 +915,7 @@
     const badges = {
       '.hp-badge.player': `${CONFIG.playerHp} HP`,
       '.hp-badge.enemy': `${CONFIG.enemyHp} HP`,
+      '.hp-badge.garrison': `${CONFIG.destroyerHp} HP`,
       '.hp-badge.boss': `${CONFIG.bossHp} HP`,
       '.hp-badge.power': `${CONFIG.powerups.duration} s`,
       '.hp-badge.torpedo': `${CONFIG.homing.trackTime} s`,
@@ -822,8 +942,18 @@
         g.beginPath(); g.moveTo(wx, wy); g.quadraticCurveTo(wx + 8, wy - 3, wx + 16, wy); g.stroke();
       }
       if (m === 'islands') {
-        drawObstacleItem(g, { kind: 'island', x: 46, y: 35, r: 19, angle: 0.2, shape: makeObstacleShape('island', 19, 7) }, 0.4);
-        drawObstacleItem(g, { kind: 'island', x: 118, y: 31, r: 14, angle: -0.4, shape: makeObstacleShape('island', 14, 19) }, 0.4);
+        drawObstacleItem(g, { kind: 'island', x: 46, y: 35, r: 20, angle: 0.2, shape: makeObstacleShape('island', 20, 7) }, 0.4);
+        g.save();
+        g.translate(46, 35);
+        g.scale(0.68, 0.68);
+        drawTank(g, { x: 0, y: 0, angle: 0.2, flash: 0, turrets: [{ off: 0, size: 5.4, angle: 1.1, recoil: 0 }] });
+        g.restore();
+        const ds = makeShip('destroyer', 0, 0, 0.25);
+        g.save();
+        g.translate(114, 37);
+        g.scale(0.68, 0.68);
+        drawShip(g, ds, 0.3);
+        g.restore();
       } else if (m === 'icebergs') {
         drawObstacleItem(g, { kind: 'ice-lg', x: 52, y: 34, r: 20, angle: 0.3, shape: makeObstacleShape('ice-lg', 20, 11) }, 0.4);
         drawObstacleItem(g, { kind: 'ice-sm', x: 116, y: 24, r: 11, angle: -0.5, shape: makeObstacleShape('ice-sm', 11, 23) }, 0.4);
@@ -908,15 +1038,15 @@
     G = {
       map: selectedMap,
       player: makePlayer(),
-      enemies: [], boss: null, bullets: [], shells: [], torpedoes: [], pickups: [], obstacles: [], lance: null,
-      particles: [], foam: [], wrecks: [], floaters: [], timers: [],
+      enemies: [], tanks: [], boss: null, bullets: [], shells: [], torpedoes: [], pickups: [], obstacles: [], lance: null,
+      particles: [], foam: [], wrecks: [], floaters: [], timers: [], crashPairs: new Map(),
       score: 0, kills: 0, killsSinceBoss: 0, wave: 1, bossesDefeated: 0,
       bossIncoming: false, bossTimer: 0, spawnTimer: 1.0, obstacleTimer: 0.8, time: 0, deathTimer: 0,
     };
     shake = 0;
     updateOceanGrad();
     if (G.map !== 'ocean') {
-      spawnObstacle(rand(90, W * 0.36), rand(H * 0.16, H * 0.38));
+      spawnObstacle(rand(90, W * 0.36), rand(H * 0.16, H * 0.38), true);
       spawnObstacle(rand(W * 0.64, W - 90), rand(H * 0.24, H * 0.48));
     }
     buildHUD();
@@ -982,7 +1112,19 @@
   }
 
   function floater(x, y, text, color, size = 16) {
+    for (const f of G.floaters) {
+      if (f.life > f.max - 0.25 && Math.abs(f.x - x) < 80 && Math.abs(f.y - y) < 20) {
+        y = f.y - 22;
+      }
+    }
     G.floaters.push({ x, y, text, color, size, life: 1.2, max: 1.2 });
+  }
+
+  function awardBonus(x, y, label, basePts, color = '#5dffa8') {
+    const pts = basePts * G.wave;
+    G.score += pts;
+    floater(clamp(x, 80, W - 80), Math.max(36, y), `${label} +${pts.toLocaleString()}`, color, 15);
+    updateHUD();
   }
 
   function emitWake(s, dt, rate = 0.035) {
@@ -1049,11 +1191,16 @@
     }
   }
 
+  function allTargets() {
+    const list = [...G.enemies, ...G.tanks];
+    if (G.boss) list.push(G.boss);
+    return list;
+  }
+
   function nearestTarget(p) {
     let best = null, bd = Infinity;
-    const list = G.boss ? [...G.enemies, G.boss] : G.enemies;
-    for (const e of list) {
-      if (e.dead || e.y < 0) continue;
+    for (const e of allTargets()) {
+      if (e.dead || e.y < 0 || e.y > H - 16) continue;
       const d = (e.x - p.x) ** 2 + (e.y - p.y) ** 2;
       if (d < bd) { bd = d; best = e; }
     }
@@ -1173,7 +1320,12 @@
       const px = m.x + dx * k, py = m.y + dy * k, rr = o.r * 0.88;
       const d2 = (o.x - px) ** 2 + (o.y - py) ** 2;
       if (d2 < rr * rr) {
-        const hitDist = Math.max(4, k - Math.sqrt(rr * rr - d2));
+        let hitDist = Math.max(4, k - Math.sqrt(rr * rr - d2));
+        if (o.tank && !o.tank.dead) {
+          const tk = o.tank, kt = (tk.x - m.x) * dx + (tk.y - m.y) * dy;
+          const dt2 = (tk.x - (m.x + dx * kt)) ** 2 + (tk.y - (m.y + dy * kt)) ** 2;
+          if (kt > 0 && dt2 < (tk.tpl.hit.r + 2) ** 2) hitDist = Math.max(hitDist, kt + 2);
+        }
         if (hitDist < reach) {
           reach = hitDist;
           blockedAt = { x: m.x + dx * hitDist, y: m.y + dy * hitDist };
@@ -1185,7 +1337,7 @@
     G.lance = L;
     tu.recoil = Math.max(tu.recoil, 0.35);
 
-    const targets = G.boss ? [...G.enemies, G.boss] : G.enemies.slice();
+    const targets = allTargets();
     for (const e of targets) {
       if (e.dead || e.y < -10) continue;
       let hit = null;
@@ -1259,39 +1411,50 @@
   /* =========================================================
      Enemies
      ========================================================= */
-  function spawnEnemy() {
-    const e = makeShip('enemy', rand(60, W - 60), -40, Math.PI / 2);
+  function spawnEnemy(forceKind) {
+    let x = rand(60, W - 60);
+    for (let tries = 0; tries < 8; tries++) {
+      const cand = rand(60, W - 60);
+      const clearShips = G.enemies.every(o => o.y > 40 || Math.abs(cand - o.x) > 64);
+      const clearObs = G.obstacles.every(o => o.y > o.r + 50 || Math.abs(cand - o.x) > o.r + 36);
+      if (clearShips && clearObs) { x = cand; break; }
+    }
+    const kind = forceKind || ((G.map === 'islands' && Math.random() < 0.5) ? 'destroyer' : 'enemy');
+    const fast = kind === 'destroyer';
+    const hp = fast ? CONFIG.destroyerHp : CONFIG.enemyHp;
+    const e = makeShip(kind, x, -40, Math.PI / 2);
     Object.assign(e, {
-      hp: CONFIG.enemyHp, maxHp: CONFIG.enemyHp,
+      hp, maxHp: hp,
       state: 'enter',
       targetY: rand(H * 0.08, H * 0.36) + 20,
-      patrol: rand(45, 85) * (Math.random() < 0.5 ? -1 : 1) * (1 + (G.wave - 1) * 0.08),
-      fireTimer: rand(1.0, 2.2),
+      patrol: (fast ? rand(120, 175) : rand(45, 85)) * (Math.random() < 0.5 ? -1 : 1) * (1 + (G.wave - 1) * 0.08),
+      fireTimer: rand(0.9, 2.0),
       phase: rand(0, TAU),
     });
     G.enemies.push(e);
+    return e;
   }
 
   function updateEnemy(e, dt) {
-    const p = G.player;
+    const p = G.player, fast = e.kind === 'destroyer';
     e.flash = Math.max(0, e.flash - dt);
 
     if (e.state === 'enter') {
       e.vx = lerp(e.vx, 0, dt * 2);
-      e.vy = 85;
+      e.vy = fast ? 145 : 85;
       if (e.y >= e.targetY) e.state = 'patrol';
     } else {
       if (e.x < 50 && e.patrol < 0) e.patrol = -e.patrol;
       if (e.x > W - 50 && e.patrol > 0) e.patrol = -e.patrol;
-      e.vx = lerp(e.vx, e.patrol, dt * 1.5);
-      e.vy = Math.sin(G.time * 0.8 + e.phase) * 18 + (e.targetY - e.y) * 0.5;
+      e.vx = lerp(e.vx, e.patrol, dt * (fast ? 2.8 : 1.5));
+      e.vy = Math.sin(G.time * (fast ? 1.45 : 0.8) + e.phase) * (fast ? 26 : 18) + (e.targetY - e.y) * 0.5;
     }
     e.x += e.vx * dt;
     e.y += e.vy * dt;
-    if (Math.hypot(e.vx, e.vy) > 5) e.angle = rotateTowards(e.angle, Math.atan2(e.vy, e.vx), dt * 1.8);
+    if (Math.hypot(e.vx, e.vy) > 5) e.angle = rotateTowards(e.angle, Math.atan2(e.vy, e.vx), dt * (fast ? 3.2 : 1.8));
 
-    aimTurrets(e, p.x, p.y, dt * 3);
-    emitWake(e, dt, 0.05);
+    aimTurrets(e, p.x, p.y, dt * (fast ? 4.5 : 3));
+    emitWake(e, dt, fast ? 0.026 : 0.05);
 
     if (e.y > 20 && p.alive) {
       e.fireTimer -= dt;
@@ -1300,13 +1463,13 @@
         const hc = CONFIG.homing;
         const torpChance = Math.min(hc.maxChance, hc.baseChance + (G.wave - 1) * hc.perWave);
         if (G.map === 'icebergs' && Math.random() < torpChance && activeTorpedoes() < hc.maxActive) {
-          fireTorpedo(m.x, m.y, Math.atan2(p.y - m.y, p.x - m.x));
+          fireTorpedo(m.x, m.y, Math.atan2(p.y - m.y, p.x - m.x), e);
           muzzleFlash(m.x, m.y, m.a, 0);
         } else {
           const lead = Math.min(0.6, (G.wave - 1) * 0.15);
           const tt = Math.hypot(p.x - m.x, p.y - m.y) / speed;
           const ax = p.x + p.vx * tt * lead, ay = p.y + p.vy * tt * lead;
-          fireShell(m.x, m.y, Math.atan2(ay - m.y, ax - m.x) + rand(-0.1, 0.1), speed, false);
+          fireShell(m.x, m.y, Math.atan2(ay - m.y, ax - m.x) + rand(-0.1, 0.1), speed, false, e);
           muzzleFlash(m.x, m.y, m.a, null);
         }
         tu.recoil = 1;
@@ -1320,23 +1483,60 @@
     }
   }
 
-  function separateEnemies(dt) {
-    const list = G.enemies;
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
+  function collideEnemies() {
+    const ships = G.boss && !G.boss.dead ? [...G.enemies, G.boss] : G.enemies;
+    for (let i = 0; i < ships.length; i++) {
+      const a = ships[i];
+      if (a.dead || a.y < 10) continue;
+      for (let j = i + 1; j < ships.length; j++) {
+        const b = ships[j];
+        if (b.dead || b.y < 10) continue;
+        if (!shipsOverlap(a, b)) continue;
+
         const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
-        if (d < 64) {
-          const push = (64 - d) * dt * 2;
-          a.x -= (dx / d) * push; b.x += (dx / d) * push;
-          a.targetY -= (dy / d) * push; b.targetY += (dy / d) * push;
+        const nx = dx / d, ny = dy / d;
+        if (b.kind === 'boss') {
+          a.x = clamp(a.x - nx * 16, 44, W - 44);
+          a.y = Math.max(16, a.y - ny * 16);
+          a.vx = -nx * 135;
+          a.vy = -ny * 95;
+          if (Math.abs(nx) > 0.15) a.patrol = -Math.sign(nx) * Math.abs(a.patrol);
+          a.targetY = clamp(a.y, H * 0.08 + 20, H * 0.38 + 20);
+        } else {
+          a.x = clamp(a.x - nx * 10, 44, W - 44);
+          b.x = clamp(b.x + nx * 10, 44, W - 44);
+          a.y = Math.max(16, a.y - ny * 8);
+          b.y = Math.max(16, b.y + ny * 8);
+          a.vx = -nx * 115;
+          b.vx = nx * 115;
+          a.vy = -ny * 65;
+          b.vy = ny * 65;
+          const sx = Math.abs(nx) > 0.15 ? Math.sign(nx) : (a.x <= b.x ? 1 : -1);
+          a.patrol = -sx * Math.abs(a.patrol);
+          b.patrol = sx * Math.abs(b.patrol);
+          a.targetY = clamp(a.targetY - ny * 14, H * 0.08 + 20, H * 0.38 + 20);
+          b.targetY = clamp(b.targetY + ny * 14, H * 0.08 + 20, H * 0.38 + 20);
+        }
+
+        const key = `s:${Math.min(a.id, b.id)}:${Math.max(a.id, b.id)}`;
+        if (!G.crashPairs.has(key)) {
+          G.crashPairs.set(key, 0.9);
+          const mx = b.kind === 'boss' ? a.x + nx * 18 : (a.x + b.x) / 2;
+          const my = b.kind === 'boss' ? a.y + ny * 18 : (a.y + b.y) / 2;
+          explode(mx, my, 0.55);
+          awardBonus(mx, my - 34, 'SHIP CRASH', 75, '#5dffa8');
+          damageShip(a, mx, my, 1);
+          damageShip(b, mx, my, 1);
         }
       }
     }
   }
 
-  function fireShell(x, y, a, speed, boss) {
-    G.shells.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, r: boss ? 6 : 5, life: 7, boss });
+  function fireShell(x, y, a, speed, boss, owner = null, ignoreObstacle = null) {
+    G.shells.push({
+      x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+      r: boss ? 6 : 5, life: 7, boss, owner, ignoreObstacle, age: 0, clearedOwner: !owner,
+    });
   }
 
   /* =========================================================
@@ -1344,11 +1544,13 @@
      ========================================================= */
   const activeTorpedoes = () => G.torpedoes.reduce((n, t) => n + (t.dead ? 0 : 1), 0);
 
-  function fireTorpedo(x, y, a) {
+  function fireTorpedo(x, y, a, owner = null) {
+    if (!G || G.map !== 'icebergs') return;
     const hc = CONFIG.homing;
     G.torpedoes.push({
       x, y, angle: a, speed: hc.speed * 0.55, track: hc.trackTime, life: hc.maxLife,
       r: 6, trailT: 0, dead: false, lost: false, born: rand(0, 10),
+      owner, age: 0, clearedOwner: !owner,
     });
     splash(x, y, 0.35);
   }
@@ -1369,8 +1571,12 @@
     const p = G.player, hc = CONFIG.homing;
     G.torpedoes = G.torpedoes.filter(t => !t.dead);
     for (const t of G.torpedoes) {
+      t.age += dt;
       t.life -= dt;
       t.track -= dt;
+      if (!t.clearedOwner && (!t.owner || t.owner.dead || (t.age > 0.3 && !circleHitsShip(t.x, t.y, t.r + 8, t.owner)))) {
+        t.clearedOwner = true;
+      }
       t.speed = Math.min(hc.speed, t.speed + 140 * dt);
       if (t.track > 0 && p.alive) {
         t.angle = rotateTowards(t.angle, Math.atan2(p.y - t.y, p.x - t.x), hc.turnRate * dt);
@@ -1397,6 +1603,19 @@
         hitPlayer(t.x, t.y);
         continue;
       }
+      const enemyTargets = G.boss && !G.boss.dead ? [...G.enemies, G.boss] : G.enemies;
+      for (const e of enemyTargets) {
+        if (e.dead || e.y < 10) continue;
+        if (e === t.owner && !t.clearedOwner) continue;
+        if (circleHitsShip(t.x, t.y, t.r, e)) {
+          t.dead = true;
+          explode(t.x, t.y, 0.75);
+          awardBonus(t.x, t.y - 28, 'FRIENDLY FIRE', 100, '#ff9f43');
+          damageShip(e, t.x, t.y, 2);
+          break;
+        }
+      }
+      if (t.dead) continue;
       for (const o of G.obstacles) {
         if (o.sinking || o.sinkable) continue;
         const dx = t.x - o.x, dy = t.y - o.y, rr = t.r + o.r * 0.88;
@@ -1411,7 +1630,7 @@
   /* =========================================================
      Obstacles (Islands & Icebergs)
      ========================================================= */
-  function spawnObstacle(xOverride, yOverride) {
+  function spawnObstacle(xOverride, yOverride, forceTank = false) {
     const mapCfg = BATTLEFIELDS[G.map];
     if (!mapCfg || !mapCfg.maxObstacles) return;
     const active = G.obstacles.filter(o => !o.sinking).length;
@@ -1420,7 +1639,7 @@
     let kind, r, hp, dmg, sinkable, vy, rot;
     if (G.map === 'islands') {
       kind = 'island';
-      r = rand(34, 56);
+      r = rand(38, 56);
       hp = Infinity;
       dmg = 1;
       sinkable = false;
@@ -1447,12 +1666,105 @@
       }
     }
 
-    G.obstacles.push({
-      kind, x, y, r, hp, dmg, sinkable, vy, rot,
+    const obs = {
+      id: nextEntityId++, kind, x, y, r, hp, dmg, sinkable, vy, rot,
       angle: rand(0, TAU), phase: rand(0, TAU),
       shape: makeObstacleShape(kind, r),
       flash: 0, sinking: false, sinkT: 0, sinkDur: 1.0,
-    });
+      tank: null, tankWrecks: [],
+    };
+    G.obstacles.push(obs);
+    if (kind === 'island' && !G.boss && !G.bossIncoming && (forceTank || Math.random() < 0.82)) {
+      spawnTank(obs);
+    }
+    return obs;
+  }
+
+  function spawnTank(island) {
+    const maxR = Math.max(5, island.r * 0.32);
+    const a = rand(0, TAU), d = rand(0, maxR * 0.6);
+    const lx = Math.cos(a) * d, ly = Math.sin(a) * d;
+    const tk = {
+      id: nextEntityId++, kind: 'tank', island,
+      lx, ly, tx: lx, ty: ly,
+      x: island.x + lx, y: island.y + ly,
+      vx: 0, vy: island.vy,
+      angle: rand(0, TAU),
+      hp: CONFIG.tankHp, maxHp: CONFIG.tankHp,
+      tpl: { hit: { offs: [0], r: 12 } },
+      turrets: [{ off: 0, size: 5.4, angle: Math.PI / 2, recoil: 0 }],
+      fireTimer: rand(1.1, 2.3),
+      moveTimer: rand(0.3, 1.2),
+      flash: 0, dead: false,
+    };
+    island.tank = tk;
+    G.tanks.push(tk);
+    return tk;
+  }
+
+  function updateTanks(dt) {
+    const p = G.player;
+    for (let i = G.tanks.length - 1; i >= 0; i--) {
+      const tk = G.tanks[i], o = tk.island;
+      if (tk.dead || !o || o.y > H + o.r + 50 || !G.obstacles.includes(o)) {
+        G.tanks.splice(i, 1);
+        continue;
+      }
+      tk.flash = Math.max(0, tk.flash - dt);
+
+      // Drive within the island's green interior (never leaves land)
+      const maxR = Math.max(5, o.r * 0.34);
+      tk.moveTimer -= dt;
+      const dx = tk.tx - tk.lx, dy = tk.ty - tk.ly, d = Math.hypot(dx, dy);
+      if (d > 1.5) {
+        tk.angle = rotateTowards(tk.angle, Math.atan2(dy, dx), dt * 2.5);
+        const step = Math.min(d, 15 * dt);
+        tk.lx += Math.cos(tk.angle) * step;
+        tk.ly += Math.sin(tk.angle) * step;
+        const lr = Math.hypot(tk.lx, tk.ly);
+        if (lr > maxR) {
+          tk.lx = (tk.lx / lr) * maxR;
+          tk.ly = (tk.ly / lr) * maxR;
+          tk.moveTimer = 0;
+        }
+      } else if (tk.moveTimer <= 0) {
+        const wa = rand(0, TAU), wr = rand(maxR * 0.2, maxR);
+        tk.tx = Math.cos(wa) * wr;
+        tk.ty = Math.sin(wa) * wr;
+        tk.moveTimer = rand(1.1, 2.4);
+      }
+
+      tk.x = o.x + tk.lx;
+      tk.y = o.y + tk.ly;
+      tk.vy = o.vy;
+      aimTurrets(tk, p.x, p.y, dt * 3.5);
+
+      if (tk.y > 22 && tk.y < H - 30 && p.alive) {
+        tk.fireTimer -= dt;
+        if (tk.fireTimer <= 0) {
+          const tu = tk.turrets[0], m = turretMuzzle(tk, tu), speed = shellSpeed() * 0.92;
+          const lead = Math.min(0.45, (G.wave - 1) * 0.12);
+          const tt = Math.hypot(p.x - m.x, p.y - m.y) / speed;
+          const ax = p.x + p.vx * tt * lead, ay = p.y + p.vy * tt * lead;
+          fireShell(m.x, m.y, Math.atan2(ay - m.y, ax - m.x) + rand(-0.08, 0.08), speed, false, tk, o);
+          tu.recoil = 1;
+          muzzleFlash(m.x, m.y, m.a, 32);
+          tk.fireTimer = rand(2.0, 3.3) / difficulty();
+        }
+      }
+    }
+  }
+
+  function drawTanks() {
+    for (const o of G.obstacles) {
+      if (!o.tankWrecks) continue;
+      for (const w of o.tankWrecks) {
+        drawTank(ctx, { x: o.x + w.lx, y: o.y + w.ly, angle: w.angle, turretAngle: w.turretAngle }, true);
+      }
+    }
+    for (const tk of G.tanks) {
+      if (!tk.dead) drawTank(ctx, tk, false);
+    }
   }
 
   function damageObstacle(o, x, y, amount = 1) {
@@ -1490,22 +1802,68 @@
       o.angle += o.rot * dt;
       o.flash = Math.max(0, o.flash - dt);
 
+      if (o.tankWrecks) {
+        for (const w of o.tankWrecks) {
+          w.age += dt;
+          w.smokeT -= dt;
+          if (w.smokeT <= 0 && w.age < 3.5) {
+            w.smokeT = 0.14;
+            const life = rand(0.9, 1.4);
+            addP({ type: 'smoke', x: o.x + w.lx, y: o.y + w.ly, vx: rand(-6, 6), vy: rand(-12, -2), life, max: life, size: rand(3, 5.5), drag: 0.9 });
+          }
+        }
+      }
+
       if (o.sinking) {
         o.sinkT += dt;
         if (o.sinkT >= o.sinkDur) G.obstacles.splice(i, 1);
         continue;
       }
 
-      // Gently nudge enemy frigates around solid obstacles
-      for (const e of G.enemies) {
-        const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 1;
-        const minD = o.r + 26;
-        if (d < minD) {
-          const push = (minD - d) * dt * 3;
-          e.x += (dx / d) * push;
-          e.y += (dy / d) * push;
+      // Enemy & boss collisions with obstacles
+      const enemyShips = G.boss && !G.boss.dead ? [...G.enemies, G.boss] : G.enemies;
+      for (const s of enemyShips) {
+        if (s.dead || s.y < 10 || o.y < -o.r * 0.4) continue;
+        if (!circleHitsShip(o.x, o.y, o.r * 0.86, s)) continue;
+
+        if (o.sinkable) {
+          awardBonus(o.x, o.y - 28, 'ICE CRASH', 50, '#7ee8ff');
+          damageShip(s, o.x, o.y, o.dmg);
+          sinkObstacle(o);
+          s.vx *= 0.6;
+          s.vy *= 0.6;
+          break;
+        } else {
+          const dx = s.x - o.x, dy = s.y - o.y, d = Math.hypot(dx, dy) || 1;
+          const nx = dx / d, ny = dy / d;
+          if (s.kind === 'boss') {
+            const side = s.x >= o.x ? 1 : -1;
+            s.dir = side;
+            s.vx = side * 145;
+            s.x = clamp(s.x + side * 20, 90, W - 90);
+          } else {
+            const pushDist = o.r * 0.88 + 24;
+            s.x = clamp(o.x + nx * pushDist, 44, W - 44);
+            s.y = Math.max(16, o.y + ny * pushDist);
+            s.vx = nx * 130;
+            s.vy = ny * 90;
+            const sx = Math.abs(nx) > 0.15 ? Math.sign(nx) : (s.x >= o.x ? 1 : -1);
+            s.patrol = sx * Math.abs(s.patrol);
+            s.targetY = clamp(s.y, H * 0.08 + 20, H * 0.38 + 20);
+          }
+          const key = `o:${o.id}:${s.id}`;
+          if (!G.crashPairs.has(key)) {
+            G.crashPairs.set(key, 0.9);
+            const ix = o.x + nx * o.r * 0.8, iy = o.y + ny * o.r * 0.8;
+            explode(ix, iy, o.dmg > 1 ? 0.7 : 0.5);
+            const label = o.kind === 'island' ? 'ISLAND CRASH' : 'ICE CRASH';
+            const col = o.kind === 'island' ? '#5dffa8' : '#7ee8ff';
+            awardBonus(ix, iy - 32, label, 50 * o.dmg, col);
+            damageShip(s, ix, iy, o.dmg);
+          }
         }
       }
+      if (o.sinking) continue;
 
       // Player collision
       if (p.alive && circleHitsShip(o.x, o.y, o.r * 0.86, p)) {
@@ -1558,6 +1916,15 @@
       k.vy *= drag;
       k.x = clamp(k.x + k.vx * dt, 24, W - 24);
       k.y += (k.vy + CONFIG.scrollSpeed + 24) * dt;
+      for (const o of G.obstacles) {
+        if (o.sinking || o.sinkable) continue;
+        const dx = k.x - o.x, dy = k.y - o.y, d = Math.hypot(dx, dy) || 1;
+        const minD = o.r + 18;
+        if (d < minD) {
+          k.x = clamp(o.x + (dx / d) * minD, 24, W - 24);
+          k.y = o.y + (dy / d) * minD;
+        }
+      }
       if (p.alive && circleHitsShip(k.x, k.y, 16, p)) {
         collectPickup(k);
         G.pickups.splice(i, 1);
@@ -1634,12 +2001,13 @@
 
     b.fireTimer -= dt;
     if (b.fireTimer <= 0) {
-      const pat = b.pattern++ % (G.map === 'icebergs' ? 4 : 3);
+      const slot = b.pattern++ % (G.map === 'icebergs' ? 7 : 3);
+      const pat = (slot === 6 && activeTorpedoes() < CONFIG.homing.maxActive) ? 3 : slot % 3;
       if (pat === 0) {
         // aimed 5-shell fan from the forward turret
         const tu = b.turrets[1], m = turretMuzzle(b, tu);
         const base = Math.atan2(p.y - m.y, p.x - m.x);
-        for (let i = -2; i <= 2; i++) fireShell(m.x, m.y, base + i * 0.16, shellSpeed() * 0.95, true);
+        for (let i = -2; i <= 2; i++) fireShell(m.x, m.y, base + i * 0.16, shellSpeed() * 0.95, true, b);
         tu.recoil = 1;
         muzzleFlash(m.x, m.y, m.a, 350);
         b.fireTimer = 2.0 / difficulty();
@@ -1653,18 +2021,17 @@
         const n = 12, rot = rand(-0.08, 0.08);
         for (let i = 0; i < n; i++) {
           const a = lerp(Math.PI * 0.1, Math.PI * 0.9, i / (n - 1)) + rot;
-          fireShell(b.x + Math.cos(a) * 30, b.y + Math.sin(a) * 20, a, shellSpeed() * 0.75, true);
+          fireShell(b.x + Math.cos(a) * 30, b.y + Math.sin(a) * 20, a, shellSpeed() * 0.75, true, b);
         }
         shake = Math.max(shake, 5);
         sparks(b.x, b.y + 20, 10, 350);
         b.fireTimer = 2.2 / difficulty();
       } else {
-        // homing torpedo salvo launched from both beams
-        for (const side of [-1, 1]) {
-          const ox = b.x + side * 30, oy = b.y + b.wid * 0.5;
-          fireTorpedo(ox, oy, Math.PI / 2 + side * 0.7);
-          muzzleFlash(ox, oy, Math.PI / 2 + side * 0.7, 0);
-        }
+        // single homing torpedo launched from alternating beam
+        const side = (b.pattern % 2 === 0) ? 1 : -1;
+        const ox = b.x + side * 30, oy = b.y + b.wid * 0.5;
+        fireTorpedo(ox, oy, Math.PI / 2 + side * 0.7, b);
+        muzzleFlash(ox, oy, Math.PI / 2 + side * 0.7, 0);
         b.fireTimer = 2.4 / difficulty();
       }
     }
@@ -1673,7 +2040,7 @@
       b.burstTimer -= dt;
       if (b.burstTimer <= 0) {
         const tu = b.turrets[b.burst % b.turrets.length], m = turretMuzzle(b, tu);
-        fireShell(m.x, m.y, Math.atan2(p.y - m.y, p.x - m.x) + rand(-0.05, 0.05), shellSpeed() * 1.1, true);
+        fireShell(m.x, m.y, Math.atan2(p.y - m.y, p.x - m.x) + rand(-0.05, 0.05), shellSpeed() * 1.1, true, b);
         tu.recoil = 1;
         muzzleFlash(m.x, m.y, m.a, 350);
         b.burst--;
@@ -1734,10 +2101,24 @@
       G.score += pts;
       G.kills++;
       G.killsSinceBoss++;
-      addWreck(s);
-      explode(s.x, s.y, 1.1);
+      if (s.kind === 'tank') {
+        if (s.island && s.island.tankWrecks) {
+          s.island.tankWrecks.push({ lx: s.lx, ly: s.ly, angle: s.angle, turretAngle: s.turrets[0].angle + rand(-0.4, 0.4), smokeT: 0, age: 0 });
+        }
+        explode(s.x, s.y, 0.85);
+      } else {
+        addWreck(s);
+        explode(s.x, s.y, 1.1);
+      }
       floater(s.x, s.y - 30, `+${pts}`, '#ffe08a');
-      if (Math.random() < CONFIG.powerups.dropChance) spawnPickup(s.x, s.y);
+      if (Math.random() < CONFIG.powerups.dropChance) {
+        if (s.kind === 'tank' && s.island) {
+          const o = s.island, a = Math.atan2(G.player.y - o.y, G.player.x - o.x);
+          spawnPickup(o.x + Math.cos(a) * (o.r + 18), o.y + Math.sin(a) * (o.r + 18));
+        } else {
+          spawnPickup(s.x, s.y);
+        }
+      }
 
       if (G.killsSinceBoss >= CONFIG.killsPerBoss && !G.boss && !G.bossIncoming) {
         G.bossIncoming = true;
@@ -1759,7 +2140,7 @@
       b.y += b.vy * dt;
       b.life -= dt;
       let hit = false;
-      const targets = G.boss ? [...G.enemies, G.boss] : G.enemies.slice();
+      const targets = allTargets();
       for (const e of targets) {
         if (e.dead || e.y < -10) continue;
         if (circleHitsShip(b.x, b.y, b.r, e)) {
@@ -1777,12 +2158,20 @@
           if (dx * dx + dy * dy < rr * rr) { killTorpedo(t); hit = true; break; }
         }
       }
-      // Obstacles: islands & big icebergs block shots; small icebergs take damage & shatter
+      // Obstacles: islands & big icebergs block shots (unless aimed directly at an island's living tank)
       if (!hit) {
         for (const o of G.obstacles) {
           if (o.sinking) continue;
           const dx = b.x - o.x, dy = b.y - o.y, rr = b.r + o.r * 0.88;
           if (dx * dx + dy * dy < rr * rr) {
+            if (o.kind === 'island' && o.tank && !o.tank.dead) {
+              const tk = o.tank;
+              if (b.kind === 'missile' && b.target === tk) continue;
+              const sp = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp;
+              const fwd = (tk.x - b.x) * ux + (tk.y - b.y) * uy;
+              const lat = Math.abs((tk.x - b.x) * uy - (tk.y - b.y) * ux);
+              if (fwd > -2 && lat <= tk.tpl.hit.r + b.r + 5) continue;
+            }
             if (o.sinkable) damageObstacle(o, b.x, b.y, b.kind === 'missile' ? 2 : 1);
             else if (b.kind === 'missile') explode(b.x, b.y, 0.45);
             else { sparks(b.x, b.y, 5, o.kind === 'island' ? 38 : 195); splash(b.x, b.y, 0.3); }
@@ -1830,19 +2219,46 @@
     const p = G.player;
     for (let i = G.shells.length - 1; i >= 0; i--) {
       const s = G.shells[i];
+      s.age += dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
+      if (!s.clearedOwner && (!s.owner || s.owner.dead || (s.age > 0.25 && !circleHitsShip(s.x, s.y, s.r + 8, s.owner)))) {
+        s.clearedOwner = true;
+      }
       if (p.alive && p.invuln <= 0 && circleHitsShip(s.x, s.y, s.r, p)) {
         hitPlayer(s.x, s.y);
         G.shells.splice(i, 1);
         continue;
       }
+      let friendlyHit = false;
+      const enemyTargets = allTargets();
+      for (const e of enemyTargets) {
+        if (e.dead || e.y < 10) continue;
+        if (e === s.owner && !s.clearedOwner) continue;
+        if (circleHitsShip(s.x, s.y, s.r, e)) {
+          explode(s.x, s.y, 0.45);
+          awardBonus(s.x, s.y - 26, 'FRIENDLY FIRE', 50, '#ff9f43');
+          damageShip(e, s.x, s.y, 1);
+          friendlyHit = true;
+          break;
+        }
+      }
+      if (friendlyHit) {
+        G.shells.splice(i, 1);
+        continue;
+      }
       let blocked = false;
       for (const o of G.obstacles) {
-        if (o.sinking || o.sinkable) continue;
+        if (o.sinking || o.sinkable || o === s.ignoreObstacle) continue;
         const dx = s.x - o.x, dy = s.y - o.y, rr = s.r + o.r * 0.88;
         if (dx * dx + dy * dy < rr * rr) {
+          if (o.kind === 'island' && o.tank && !o.tank.dead && o.tank !== s.owner) {
+            const tk = o.tank, sp = Math.hypot(s.vx, s.vy) || 1, ux = s.vx / sp, uy = s.vy / sp;
+            const fwd = (tk.x - s.x) * ux + (tk.y - s.y) * uy;
+            const lat = Math.abs((tk.x - s.x) * uy - (tk.y - s.y) * ux);
+            if (fwd > -2 && lat <= tk.tpl.hit.r + s.r + 4) continue;
+          }
           sparks(s.x, s.y, 5, 35);
           splash(s.x, s.y, 0.35);
           blocked = true;
@@ -1915,6 +2331,11 @@
   function update(dt) {
     G.time += dt;
 
+    for (const [k, t] of G.crashPairs) {
+      if (t - dt <= 0) G.crashPairs.delete(k);
+      else G.crashPairs.set(k, t - dt);
+    }
+
     for (let i = G.timers.length - 1; i >= 0; i--) {
       const t = G.timers[i];
       t.t -= dt;
@@ -1937,14 +2358,15 @@
     }
 
     for (const e of G.enemies) updateEnemy(e, dt);
-    separateEnemies(dt);
     if (G.boss) updateBoss(G.boss, dt);
+    collideEnemies();
 
+    updateObstacles(dt);
+    updateTanks(dt);
     updateBullets(dt);
     updateShells(dt);
     updateTorpedoes(dt);
     updatePickups(dt);
-    updateObstacles(dt);
     G.enemies = G.enemies.filter(e => !e.dead);
     updateParticles(dt);
     updateFoam(dt);
@@ -2279,6 +2701,7 @@
       drawFoam();
       drawWrecks();
       drawObstacles();
+      drawTanks();
       drawPickups();
 
       if (G.boss) {
@@ -2312,6 +2735,7 @@
       drawShells();
       drawParticles();
       for (const e of G.enemies) drawPips(e, 36);
+      for (const tk of G.tanks) if (!tk.dead) drawPips(tk, 22);
       if (G.boss) drawPips(G.boss, 48);
       drawFloaters();
     }
