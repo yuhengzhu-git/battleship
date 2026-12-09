@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Russo+One&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <main id="app">
@@ -107,17 +107,26 @@
         </div>
 
         <div class="battlefield-picker" role="radiogroup" aria-label="Select battlefield">
-          <div class="picker-label label">Select Battlefield</div>
+          <div class="picker-head">
+            <span class="picker-label label">Select Battlefield</span>
+            <button type="button" id="playtest-toggle" class="playtest-toggle" role="switch" aria-checked="false">
+              <span class="pt-dot"></span>
+              <span>Playtest · ∞ HP</span>
+            </button>
+          </div>
           <div class="battlefield-grid">
             <button type="button" class="map-card active" data-map="ocean" role="radio" aria-checked="true">
               <canvas class="map-thumb" data-map="ocean" width="160" height="68"></canvas>
               <div class="map-name">Open Ocean</div>
               <div class="map-desc">Clear waters · No obstacles</div>
             </button>
-            <button type="button" class="map-card" data-map="islands" role="radio" aria-checked="false">
-              <canvas class="map-thumb" data-map="islands" width="160" height="68"></canvas>
+            <button type="button" class="map-card locked" data-map="islands" role="radio" aria-checked="false" aria-disabled="true">
+              <div class="map-thumb-wrap">
+                <canvas class="map-thumb" data-map="islands" width="160" height="68"></canvas>
+                <span class="map-lock">🔒 0/3</span>
+              </div>
               <div class="map-name">Island Chain</div>
-              <div class="map-desc">Destroyers &amp; island tanks · Crash: −1 HP</div>
+              <div class="map-desc">Defeat 3 Dreadnoughts in Open Ocean (0/3)</div>
             </button>
             <button type="button" class="map-card" data-map="icebergs" role="radio" aria-checked="false">
               <canvas class="map-thumb" data-map="icebergs" width="160" height="68"></canvas>
@@ -172,6 +181,6 @@
     </section>
   </main>
 
-  <script src="game.js?v=8"></script>
+  <script src="game.js?v=11"></script>
 </body>
 </html>

@@ -47,12 +47,13 @@
 
   // Special weapons granted by crates
   const WEAPONS = {
-    spread:  { name: 'Tempest Spread', color: '#ffc94a', rgb: '255, 201, 74', hue: 44, cooldown: 0.3, pellets: 5, fan: 0.16, speed: 720, life: 0.75 },
+    spread:  { name: 'Tempest Spread', color: '#ffc94a', rgb: '255, 201, 74', hue: 44, cooldown: 0.3, pellets: 5, fan: 0.16, speed: CONFIG.player.bulletSpeed, life: 1.6 },
     lance:   { name: 'Arc Lance', color: '#c77dff', rgb: '199, 125, 255', hue: 276, tick: 0.2 },
     missile: { name: 'Hunter Missiles', color: '#9dff4a', rgb: '157, 255, 74', hue: 95, cooldown: 0.55, damage: 2, blast: 55 },
   };
   const WEAPON_KEYS = Object.keys(WEAPONS);
   const BEST_KEY = 'ironclad-tide-best';
+  const OCEAN_BOSSES_KEY = 'ironclad-tide-ocean-bosses';
 
   const PALETTES = {
     player: {
@@ -117,8 +118,12 @@
     islands: {
       name: 'Island Chain',
       sub: 'Watch for fast Destroyers & Island Tanks — crashing costs 1 Hull',
+      desc: 'Destroyers & island tanks · Crash: −1 HP',
       stops: ['#083a54', '#0e5b76', '#062f46'],
       spawnMin: 3.0, spawnMax: 4.8, maxObstacles: 4,
+      destroyerChance: 0.2,
+      tankChance: 0.3,
+      unlockOceanBosses: 3,
     },
     icebergs: {
       name: 'Arctic Icebergs',
@@ -128,6 +133,7 @@
     },
   };
   let selectedMap = 'ocean';
+  let playtestMode = /[?&]playtest\b/.test(location.search);
 
   /* =========================================================
      Canvas / resize
@@ -753,19 +759,79 @@
     finalBosses: $('final-bosses'), newBest: $('new-best'),
     weaponChip: $('weapon-chip'), weaponName: $('weapon-name'),
     weaponTime: $('weapon-time'), weaponFill: $('weapon-fill'),
+    playtestBtn: $('playtest-toggle'), startBtn: $('start-btn'),
   };
 
   const HEART_SVG = '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>';
 
   const getBest = () => parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+  const getOceanBosses = () => parseInt(localStorage.getItem(OCEAN_BOSSES_KEY) || '0', 10) || 0;
+  function isMapUnlocked(mapKey) {
+    if (playtestMode) return true;
+    const req = BATTLEFIELDS[mapKey] && BATTLEFIELDS[mapKey].unlockOceanBosses;
+    return !req || getOceanBosses() >= req;
+  }
+
+  function syncPlaytestUI() {
+    if (ui.playtestBtn) {
+      ui.playtestBtn.classList.toggle('active', playtestMode);
+      ui.playtestBtn.setAttribute('aria-checked', playtestMode ? 'true' : 'false');
+    }
+    if (ui.startBtn) {
+      ui.startBtn.textContent = playtestMode ? 'Set Sail · Playtest (∞ HP)' : 'Set Sail';
+    }
+  }
+
+  function refreshMapUnlockUI() {
+    const count = getOceanBosses();
+    document.querySelectorAll('.map-card').forEach(btn => {
+      const m = btn.dataset.map;
+      const bf = BATTLEFIELDS[m];
+      if (!bf || !bf.unlockOceanBosses) return;
+      const req = bf.unlockOceanBosses;
+      const earned = count >= req;
+      const unlocked = earned || playtestMode;
+      btn.classList.toggle('locked', !unlocked);
+      btn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+      const lockEl = btn.querySelector('.map-lock');
+      if (lockEl) {
+        lockEl.classList.toggle('hidden', earned);
+        lockEl.textContent = (!earned && playtestMode)
+          ? '∞ TEST'
+          : `🔒 ${Math.min(count, req)}/${req}`;
+      }
+      const descEl = btn.querySelector('.map-desc');
+      if (descEl) {
+        descEl.textContent = unlocked
+          ? bf.desc
+          : `Defeat ${req} Dreadnoughts in Open Ocean (${Math.min(count, req)}/${req})`;
+      }
+      if (!unlocked && selectedMap === m) {
+        selectedMap = 'ocean';
+        document.querySelectorAll('.map-card').forEach(b => {
+          const on = b.dataset.map === 'ocean';
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+        updateOceanGrad();
+      }
+    });
+  }
 
   function buildHUD() {
     ui.hearts.innerHTML = '';
-    for (let i = 0; i < CONFIG.playerHp; i++) {
-      const h = document.createElement('span');
-      h.className = 'heart';
-      h.innerHTML = HEART_SVG;
-      ui.hearts.appendChild(h);
+    if (G && G.playtest) {
+      const badge = document.createElement('span');
+      badge.className = 'inf-hp';
+      badge.textContent = '∞ PLAYTEST';
+      ui.hearts.appendChild(badge);
+    } else {
+      for (let i = 0; i < CONFIG.playerHp; i++) {
+        const h = document.createElement('span');
+        h.className = 'heart';
+        h.innerHTML = HEART_SVG;
+        ui.hearts.appendChild(h);
+      }
     }
     ui.bossSegs.innerHTML = '';
     const segCount = Math.min(CONFIG.bossHp, 10);
@@ -779,15 +845,17 @@
   function updateHUD() {
     if (!G) return;
     const p = G.player;
-    [...ui.hearts.children].forEach((h, i) => {
-      const lost = i >= p.hp;
-      const wasLost = h.classList.contains('lost');
-      if (lost && !wasLost) { h.classList.remove('gain'); h.classList.add('lost'); }
-      else if (!lost && wasLost) { h.classList.remove('lost'); h.classList.add('gain'); }
-    });
+    if (!G.playtest) {
+      [...ui.hearts.children].forEach((h, i) => {
+        const lost = i >= p.hp;
+        const wasLost = h.classList.contains('lost');
+        if (lost && !wasLost) { h.classList.remove('gain'); h.classList.add('lost'); }
+        else if (!lost && wasLost) { h.classList.remove('lost'); h.classList.add('gain'); }
+      });
+    }
     ui.score.textContent = G.score.toLocaleString();
     ui.wave.textContent = G.wave;
-    document.body.classList.toggle('low-hp', p.hp === 1 && p.alive);
+    document.body.classList.toggle('low-hp', !G.playtest && p.hp === 1 && p.alive);
 
     const bossPhase = !!G.boss || G.bossIncoming;
     ui.progressWrap.classList.toggle('hidden', bossPhase);
@@ -970,7 +1038,14 @@
 
     document.querySelectorAll('.map-card').forEach(btn => {
       btn.addEventListener('click', () => {
-        selectedMap = btn.dataset.map || 'ocean';
+        const m = btn.dataset.map || 'ocean';
+        if (!isMapUnlocked(m)) {
+          btn.classList.remove('deny');
+          void btn.offsetWidth;
+          btn.classList.add('deny');
+          return;
+        }
+        selectedMap = m;
         document.querySelectorAll('.map-card').forEach(b => {
           const on = b === btn;
           b.classList.toggle('active', on);
@@ -979,6 +1054,15 @@
         updateOceanGrad();
       });
     });
+    if (ui.playtestBtn) {
+      ui.playtestBtn.addEventListener('click', () => {
+        playtestMode = !playtestMode;
+        syncPlaytestUI();
+        refreshMapUnlockUI();
+      });
+    }
+    syncPlaytestUI();
+    refreshMapUnlockUI();
   }
 
   /* =========================================================
@@ -1035,8 +1119,10 @@
   }
 
   function newGame() {
+    if (!isMapUnlocked(selectedMap)) selectedMap = 'ocean';
     G = {
       map: selectedMap,
+      playtest: playtestMode,
       player: makePlayer(),
       enemies: [], tanks: [], boss: null, bullets: [], shells: [], torpedoes: [], pickups: [], obstacles: [], lance: null,
       particles: [], foam: [], wrecks: [], floaters: [], timers: [], crashPairs: new Map(),
@@ -1046,7 +1132,7 @@
     shake = 0;
     updateOceanGrad();
     if (G.map !== 'ocean') {
-      spawnObstacle(rand(90, W * 0.36), rand(H * 0.16, H * 0.38), true);
+      spawnObstacle(rand(90, W * 0.36), rand(H * 0.16, H * 0.38));
       spawnObstacle(rand(W * 0.64, W - 90), rand(H * 0.24, H * 0.48));
     }
     buildHUD();
@@ -1386,6 +1472,17 @@
   function hitPlayer(x, y, dmg = 1) {
     const p = G.player;
     if (!p.alive || p.invuln > 0) return;
+    if (G.playtest) {
+      p.hp = CONFIG.playerHp;
+      p.invuln = CONFIG.player.invuln;
+      p.flash = 0.2;
+      shake = Math.max(shake, dmg > 1 ? 16 : 10);
+      explode(x, y, dmg > 1 ? 0.9 : 0.6);
+      flashDamage();
+      floater(p.x, p.y - 40, '∞ HULL', '#6ff6ff', 16);
+      updateHUD();
+      return;
+    }
     p.hp = Math.max(0, p.hp - dmg);
     p.invuln = CONFIG.player.invuln;
     p.flash = 0.2;
@@ -1419,7 +1516,8 @@
       const clearObs = G.obstacles.every(o => o.y > o.r + 50 || Math.abs(cand - o.x) > o.r + 36);
       if (clearShips && clearObs) { x = cand; break; }
     }
-    const kind = forceKind || ((G.map === 'islands' && Math.random() < 0.5) ? 'destroyer' : 'enemy');
+    const dChance = (BATTLEFIELDS[G.map] && BATTLEFIELDS[G.map].destroyerChance) || 0;
+    const kind = forceKind || ((dChance > 0 && Math.random() < dChance) ? 'destroyer' : 'enemy');
     const fast = kind === 'destroyer';
     const hp = fast ? CONFIG.destroyerHp : CONFIG.enemyHp;
     const e = makeShip(kind, x, -40, Math.PI / 2);
@@ -1674,7 +1772,8 @@
       tank: null, tankWrecks: [],
     };
     G.obstacles.push(obs);
-    if (kind === 'island' && !G.boss && !G.bossIncoming && (forceTank || Math.random() < 0.82)) {
+    const tankChance = (mapCfg && mapCfg.tankChance) || 0;
+    if (kind === 'island' && !G.boss && !G.bossIncoming && (forceTank || Math.random() < tankChance)) {
       spawnTank(obs);
     }
     return obs;
@@ -2087,6 +2186,17 @@
       floater(s.x, s.y - 50, `+${pts.toLocaleString()}`, '#ffd36b', 26);
       if (Math.random() < CONFIG.powerups.bossDropChance) spawnPickup(s.x, s.y);
 
+      // Track Open Ocean Dreadnought kills toward unlocking Island Chain
+      let unlockedIslands = false;
+      if (G.map === 'ocean') {
+        const prev = getOceanBosses();
+        const next = prev + 1;
+        localStorage.setItem(OCEAN_BOSSES_KEY, String(next));
+        const req = BATTLEFIELDS.islands.unlockOceanBosses;
+        unlockedIslands = prev < req && next >= req;
+        refreshMapUnlockUI();
+      }
+
       // Reward: repair one hull point (never above max)
       const p = G.player;
       let repaired = false;
@@ -2095,7 +2205,11 @@
         repaired = true;
         later(0.6, () => floater(p.x, p.y - 44, '+1 HULL', '#5dffa8', 18));
       }
-      showBanner(`WAVE ${G.wave}`, repaired ? 'Dreadnought sunk · Hull repaired' : 'Dreadnought sunk', 'victory', 3000);
+      if (unlockedIslands) {
+        showBanner('ISLAND CHAIN UNLOCKED!', `Wave ${G.wave} · ${repaired ? 'Dreadnought sunk · Hull repaired' : '3 Open Ocean Dreadnoughts defeated'}`, 'victory', 3600);
+      } else {
+        showBanner(`WAVE ${G.wave}`, repaired ? 'Dreadnought sunk · Hull repaired' : 'Dreadnought sunk', 'victory', 3000);
+      }
     } else {
       const pts = 100 * G.wave;
       G.score += pts;
@@ -2777,7 +2891,7 @@
   function gameOver() {
     state = 'over';
     const best = getBest();
-    const isBest = G.score > best;
+    const isBest = !G.playtest && G.score > best;
     if (isBest) localStorage.setItem(BEST_KEY, String(G.score));
     ui.finalScore.textContent = G.score.toLocaleString();
     ui.finalBest.textContent = Math.max(best, G.score).toLocaleString();
@@ -2799,6 +2913,8 @@
     document.body.classList.remove('playing', 'low-hp');
     ui.banner.classList.remove('show');
     ui.menuBest.textContent = getBest().toLocaleString();
+    syncPlaytestUI();
+    refreshMapUnlockUI();
   }
 
   $('start-btn').addEventListener('click', startGame);
